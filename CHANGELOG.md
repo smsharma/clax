@@ -8,6 +8,146 @@ C_l^TT/EE/TE/BB, and lensed C_l^TT/EE/TE/BB. AD gradients verified to 0.03%.
 power spectra (`clax.ept`, CLASS-PT port) and EPT-corrected C_l^phiphi via
 `compute_cl_pp(... nonlinear="ept")`.**
 
+### Dec 5, 2026: The #63 -> #64 -> #65 stack rebased onto main 72eaadd (#62); the C_l-vs-CLASS baseline regenerated
+
+PR #62 (the ncdm fluid handover, #46) merged into main as 72eaadd on Dec 4, 2026 and the
+stack stopped applying. #63 was rebased (eb433c7 -> 0456a5a), #64 on it (ef58df5 ->
+09c810e), and the new #64 tip was merged into this branch (7a52aa9; the branch's history
+is merge-based). CHANGELOG was the only conflict in each; every tree differs from its old
+tip only by #62's files, so no code changed in the resolution.
+
+**Baseline (ADR 0005, Decision 8).** #62 moves planck_cl, whose fluid approximation
+"class" hands over with the default 0.06 eV neutrino, so the base spectra the acceptance
+test compares against were regenerated on 72eaadd (`scripts/cl_vs_class_baseline.py run`
+from a tree of this branch on a 72eaadd tree; jobs 55837-55841, V100, JAX 0.9.2, 8 min per
+cosmology). Against the 6ff1303 baseline: fit_cl's 200 band maxima are unchanged to 1e-6
+(fit_cl runs with the approximation off, so the handover never fires there); planck_cl's
+low-l bands improve, TT 2-30 from 0.21% to 0.13% at fiducial and from 0.32% to 0.09% at
+massive_nu_015, C_l^phiphi 30-100 from 0.14% to 0.03% at every cosmology (0.33% to 0.03% at
+massive_nu_015), and the l > 1500 bands worsen by 5.5e-4 to 7.3e-4 (TT 1500-2500 0.58% ->
+0.64%, EE 0.77% -> 0.84% at fiducial), with TT 500-1500 up by 1.1e-4 to 2.0e-4. These are
+#62's changes to the base, not this branch's.
+
+**V1 on the new base.** 10/10 pass against the 72eaadd baseline, every band on the error branch, KNOWN_SHIFTS empty; the tightest margins are the Nov 17 ones to the digit shown, TT 30-100 at 7.5e-7 (planck_cl, omega_b + 20%, l = 47) to 3.0e-6 (fit_cl, h + 10%, l = 55) (job 55847, 14 min, V100).
+
+**Not re-measured.** The gradient gates (G1-G5, RF1, RF4) and the cost numbers of the
+Nov 17 entry are at fit_cl, where #62's handover does not fire and the baseline shows the
+spectra unchanged, so they stand. Fast suites at the three new tips: jobs 55842 (#63),
+55843 (#64), 55844 (#65); their verdicts are recorded in the PR bodies.
+
+### Nov 17, 2026: The #54 branch rebased onto main 6ff1303 with #63 and #64; every C_l gradient gate re-measured and a hard pass; the C_l-vs-CLASS baseline regenerated
+
+Branch `fix/cl-differentiability-r2` = `fix/cl-differentiability` (5e7d779, the Oct 25
+entry and ADR 0005) merged with main 6ff1303 (#58, #60, #61) and with
+`fix/pt-adjoint-checkpoints` (#64, which carries #63). All numbers on V100-32GB, JAX
+0.9.2, fit_cl as of #58 (5-bin neutrino hierarchy, 106 perturbation variables), at
+lcdm_fiducial / omega_b + 20% / Y_He = 0.28 unless stated. F = sum_{l=30}^{1200} ln C_l
+(TT unless named). Nothing in clax/ changes here beyond the merges: the branch's own code
+is the Oct 25 entry's.
+
+**What the stack changes for #54.** The Oct 25 entry left three things undone on purpose:
+reverse mode through Rodas5 was NaN (fixed by #63), the production recursive-checkpoint
+adjoint was 1% off (fixed by #64), and `th.z_rec` was a thermodynamics grid knot that made
+dF_pp/dh miss finite differences by 0.55-2.9% (fixed by #61). Every test that was a strict
+expected failure for one of those is now a plain assertion:
+- tests/test_cl_gradients.py: the 9 direct-adjoint and 9 production-adjoint
+  reverse-vs-forward cases and the jit-of-grad Rodas5 companion (commit e32177b);
+- tests/test_cl_lensing_gradients.py: the 18 production reverse C_l^phiphi / lensed-TT
+  cases (e32177b) and the 18 z_rec cases (ZREC_K5 / ZREC_R5 and `_xfail_if_zrec` removed,
+  32414d4).
+
+**Measured** (bars: 3e-4 for the consistency gates, 1e-3 with unc <= 3e-4 for AD vs FD).
+- G1 step placement, dF/dtheta spread over 4 solves (rtol x 1.0 / 1.001, eager / jit):
+  2.5e-6 to 8.4e-6 along h, 1.3e-5 to 2.4e-5 along omega_cdm, 3.0e-5 / 1.9e-4 / 1.1e-4
+  along omega_b (lcdm_fiducial / omega_b + 20% / Y_He = 0.28; the Rodas5 step-sequence
+  wobble along omega_b, 1.65e-4 on the Oct 25 base) (job 38813).
+- G2 direct adjoint vs forward: 1.9e-8 to 5.6e-6 over h, omega_b, omega_cdm at the three
+  cosmologies. G2 production (stable thermodynamics, recursive checkpoint storing every
+  step) vs forward: 9.1e-9 to 1.0e-5, the largest dF/domega_b at omega_b + 20%. On the Oct
+  25 base the production adjoint missed by 3.1e-4 to 7.2e-3 (jobs 38768-38770; 4.5 h and
+  170 GB host memory per cosmology, each G2-direct case ~25 min of reverse compile).
+- G3 smoothness of dF/dh along h (cubic residual): 9.5e-6 / 3.3e-6 / 1.4e-5.
+- RF1 jit(grad) = grad: harmonic stage <= 5.1e-14; Rodas5 companion 2.6e-8 to 7.1e-8. RF4
+  vmap = loop: harmonic 1.9e-16; Rodas5 companion <= 7.8e-10.
+- G4 AD vs 9-point FD at 100x tighter perturbation tolerance (Kvaerno5 gate; Rodas5
+  companion): Kvaerno5 gate |AD/fd9 - 1| 1.2e-6 to 8.8e-5 with the FD's own spread unc <=
+  7.1e-5, all 9 cases (h, omega_b, omega_cdm at the three cosmologies); Rodas5 companion
+  |AD - fd9|/|AD| 1.7e-6 to 6.8e-5 against allowances >= 1.0e-3. AD at fit_cl's own
+  tolerance sits within 3.4e-4 of the converged derivative (omega_b at omega_b + 20%; <=
+  3.1e-5 for h and omega_cdm). 4 h per cosmology (jobs 38795, 38799, 38803).
+- G5 lensing, nonlinear none / Halofit / EPT, theta = h and omega_b:
+  - production reverse vs forward (12 cases per cosmology): 5.8e-9 to 8.1e-5 over all 36
+    cases, C_l^phiphi <= 2.1e-7, the largest lensed TT with EPT along omega_b at omega_b +
+    20% (jobs 38776-38778; 3.4 h and 105 GB per cosmology). On the Oct 25 base the
+    lensed-TT cases missed by 3.4e-4 to 6.4e-3.
+  - forward AD vs FD, Kvaerno5 gate and Rodas5 companion, all 72 cases incl. the 18 former
+    z_rec cases: Kvaerno5 gate |AD/fd9 - 1| 2.5e-7 to 4.8e-4 with unc <= 1.2e-4 (bars 1e-3
+    and 3e-4); Rodas5 companion |AD - fd9|/|AD| 9.6e-7 to 3.8e-4 against allowances >=
+    1.0e-3. The largest values are C_l^phiphi along omega_b at Y_He = 0.28 (4.8e-4 /
+    4.0e-4 / 3.0e-4 for none / Halofit / EPT on Kvaerno5); lensed TT <= 1.5e-4. The 12
+    former z_rec Kvaerno5 cases are at 3.2e-6 to 2.1e-4 and the 6 Rodas5 ones at 4.3e-5 to
+    1.6e-4, where the base missed by 0.55-2.9%. AD at fit_cl's own tolerance is within
+    4.6e-4 of the converged derivative. 5.1-5.4 h per 8 none cases, 7.4-8.2 h per 4
+    Halofit or EPT cases (jobs 38796, 38800, 38804, 38922-38933).
+- V1, C_l vs CLASS no worse than the base in any l band (fit_cl and planck_cl, five
+  cosmologies): baseline regenerated on main 6ff1303 (jobs 38807-38811); all 10 cases
+  pass, every band (32 per fit_cl case, 40 per planck_cl case) on the error branch; the
+  tightest margin is TT 30-100, 7.5e-7 (planck_cl, omega_b + 20%, l = 47) to 3.0e-6
+  (fit_cl, h_high, l = 55), where the Hermite lookup's removal of the linear table's
+  -(dx)^2/12 bias raises TT by 9.7e-5 against the 1e-4 slack, as on the old base (jobs
+  38814, 38815; 15 min for all ten).
+- Cost at fiducial fit_cl (job 38812; the Oct 25 numbers in brackets): eager forward 0.78x
+  the base at equal k-grid (14.5 against 18.6 s; stages bg+th 2.5 / perturbations 10.2 /
+  harmonic 1.8 s against 2.4 / 9.8 / 6.4 s; gate <= 1.05x), 0.80x against the base
+  preset's own 5000 fine k points; jitted forward 10.1 s (lower 26 s, compile 57 s);
+  jit(grad) over the 20 CosmoParams leaves 39.0 s = 3.83x the jitted forward (lower 132 s,
+  compile 323 s), all 20 finite, dF/dh equal to the G2 production value to 11 digits; peak
+  device memory with both programs alive 7.59 GiB (allocator; 13.7 GiB NVML). #58's
+  hierarchy (61 to 106 state variables) is what moved the forward from 6.70 to 10.1 s; the
+  gradient's multiple fell from 4.8x to 3.83x with #64's store-every-step adjoint [eager
+  forward 0.70x the base at equal k-grid; jitted forward 6.70 s; gradient over the
+  CosmoParams pytree 31.8 s = 4.8x; peak 6.20 GiB].
+
+**Baseline and generator.** tests/data/cl_vs_class_baseline.{json,npz} are now the spectra
+and band errors of main 6ff1303 (the branch's base without the #54 code), made by
+scripts/cl_vs_class_baseline.py, which is the Oct 25 scratch generator moved into the
+repository: `run` evaluates one cosmology on a base tree (GPU, ~7 min), `assemble` writes
+the two files with `_provenance`. The two TE allowances (fit_cl TE and lensed TE at l =
+2-30, 5e-3 over the base error) are retired, re-derived as the Oct 25 record asked: #58,
+#60 and #61 took fit_cl TE 2-30 from 17% to 0.9% off CLASS, the l = 2 shift of 4.4e-3 to
+5.3e-3 of sqrt(TT EE) that the Hermite lookup makes no longer sets the band maximum, and
+the fix's band error is 1.9e-5 below the base's at all five cosmologies (branch (1) passes
+with 8e-5 to spare).
+
+**Not done.**
+- Rodas5's step sequence does not reproduce between compilations (Oct 23 and Oct 25
+  entries): it floors every Rodas5 AD comparison near 1e-5 and finite differences along
+  omega_b near 1e-3 at fit_cl tolerance. Follow-up issue drafted, not posted.
+- The origin of the Kvaerno5 reverse-vs-forward floor (1.6-7.2e-6; the perturbation solve
+  alone is an exact transpose).
+- The gradient's cost, 3.83x the jitted forward against ADR 0005's 3x budget (waived
+  there; 4.8x before #64). Follow-up issue drafted, not posted.
+- The CLASS references cls.npz / cls_lensed.npz of lcdm_fiducial, omega_b_high and h_high
+  predate the CLASS build of cl_pp.npz (up to 2.5e-3 of reference noise, which cancels in
+  V1 because fix and base are read against the same files).
+- Memory and time of the lensed gradients are measured per cosmology (12
+  production-reverse cases in 3.4 h and 105 GB of host memory), not per case.
+- Out of scope as before: #56, planck_cl's absolute accuracy, fit_cl at l < 30, the slow
+  C_l paths, tensor B-modes, and CLAUDE.md's figures (its performance table and its
+  RecursiveCheckpointAdjoint bullet describe neither #58's fit_cl nor #64's adjoint).
+- Pre-existing failures, identical on main: test_pk_rosenbrock_vs_kvaerno5 (max_steps; the
+  one --fast failure) and, in full mode, test_cls_chebyshev_path_matches_spline_path (not
+  re-run here).
+
+**Tests.** `pytest tests/ --fast -q` on 1ef2d1e (GPU, job 38816): 542 passed, 1 failed,
+1400 skipped in 1:35; the failure is the pre-existing
+`tests/test_solver_selection.py::TestRosenbrockPk::test_pk_rosenbrock_vs_kvaerno5`
+(max_steps), identical on main (537 passed at the merge commit 2f421b5, job 38740; 505 on
+#64's tree, job 38736). The commits after 1ef2d1e change documentation only. GPU gates on
+this tree: 48 C_l gradient cases (jobs 38768-38770, 38795, 38799, 38803, 38813), 36 + 72
+lensing cases (38776-38778; 38796, 38800, 38804, 38922-38933), 10 C_l-vs-CLASS cases
+(38814, 38815).
+
 ### Nov 17, 2026: The perturbation solves store every ODE step for the backward pass; the recursive-checkpoint adjoint at the default checkpoint count was 1% off
 
 All numbers at fit_cl as of 6ff1303 (#58's 5-bin neutrino hierarchy) on a V100,
@@ -227,6 +367,125 @@ k <= 1e-2 and 2.7e-4 at 2e-2, measured 6.9e-5 and 1.35e-4). RED on main (6/6
 full, 2/2 fast; jobs 30116, 30117), GREEN with the fix (jobs 30118, 30119).
 
 **Still open.** fit_cl keeps "none", which is as accurate and costs the same.
+
+### Oct 25, 2026: C_l, C_l^phiphi and lensed C_l are differentiable at fit_cl (#54)
+
+Design record: ADR 0005. Every number is measured on main at 5ac3df3, before #58
+(which gives fit_cl a massive-neutrino hierarchy), #60 and #61. Main is now at
+6ff1303 with all three merged (Oct 25, 2026); the branch was rebased onto it, with #63
+and #64, and every gate re-measured there: see the Nov 17, 2026 entry "The #54 branch
+rebased onto main 6ff1303 with #63 and #64" above, which supersedes the Uncovered and
+Not done lists below where it says so. V100 and JAX 0.9.2 unless a CPU job is named.
+F = sum_{l=30}^{1200} ln C_l (TT unless named).
+
+**Bug (smsharma/clax#54).** No C_l gradient existed at fit_cl.
+`compute_cls_all_fast` sized its Bessel table j_l(k chi) from float(k_max tau_0),
+so jvp, grad and jit raised for every parameter that moves the conformal age;
+reverse mode would have stored ~46 GB. The linear table lookup made AD's dj_l/dx
+the chord slope, a staircase: dF/dh came out 1.7% low and rough (1.4e-2 about its
+trend along h). 5000 fine k points sampled |T_l(k)|^2 once per oscillation near
+l ~ 1200, so dF/dh changed sign along h (-1492.5 at fiducial against the converged
+-251.5). The Halofit and EPT lensing corrections branched on float(z_rec),
+float(k_max) and float(h) and changed array shapes with h: no lensed gradient.
+
+**Fix.**
+- The Bessel table covers a fixed x-range, 1.05 pt_k_max_cl hr_tau0_max (new field
+  `PrecisionParams.hr_tau0_max` = 20000 Mpc), built once per process (82 MiB at
+  fit_cl); it raises if tau_0 exceeds the bound or k chi the table.
+  `compute_cls_all_fast` and `compute_cl_pp` take `prec=`, required to jit or grad.
+- j_l, j_l' come from a cubic Hermite lookup of the stored values and slopes at 3
+  points per unit x (`JL_TABLE_X_PER_UNIT` 30 -> 3); reverse mode recomputes each
+  multipole's lookups. fit_cl `hr_n_k_fine` 5000 -> 20000;
+  `compute_cls_all_fast(n_k_fine=None)` follows `prec.hr_n_k_fine` when `prec` is
+  given (5000 only on the eager no-prec path; an explicit value wins).
+- Lensing: Halofit's z-grid follows the traced z_rec, its k-extension is sized from
+  prec. EPT's R = P_NL/P_lin is splined over the fixed EPT nodes and read at the
+  exact perturbation k, R = 1 at the last node (one-loop EFT invalid at 1.48 h/Mpc;
+  <= 8.7e-6 from the old spectra for h in [0.62, 0.72]); its IR grid follows h.
+- Under jit the lensing path keeps its eager k-range checks as run-time guards (main
+  could not jit it at all): a narrower pt_mpk or a mismatched prec raises instead of
+  silently clamping P_lin or resizing Halofit.
+
+**Fixed on the way (pre-existing).**
+- Every Halofit gradient, P_NL included, missed the response of the nonlinear scale
+  R_nl (a bisection with zero AD tangent): d k_sigma/dA_s 0 against -0.195 by FD,
+  dF_pp/dtheta 11-31% and lensed dF/dtheta 0.1-2.3% off. R_nl now carries the
+  implicit-function tangent (primal bit-identical at five cosmologies; FD to 8.5e-5).
+- The EPT h-derivative lacked the motion of the IR-resummation grid, frozen at a
+  concrete h. Per-k dP/dh matches FD to a median 1.4e-5 (max 2.6e-4), against
+  1.9e-3 with the frozen grid; EPT P(k) moves by <= 1.6e-12 (CPU 28628/30245/28536).
+
+**Measured** (at fiducial, omega_b + 20% and Y_He = 0.28 unless stated).
+- Lookup (fiducial). Smoothness of dF/dh over h = 0.64-0.70 (cubic residual, bar
+  3e-4): Hermite at 3 points per unit x 5.6e-6, at 30 5.9e-6, linear at 30 1.36e-2.
+  Hermite 3 vs 30: gradients <= 6e-6, C_l^TT <= 1.6e-5; 82 MiB vs 0.80 GiB.
+- A 0.1% rtol jitter times jit/eager moves dF/dtheta by <= 6.5e-6 (h), 1.65e-4
+  (omega_b), 1.3e-5 (omega_cdm); bar 3e-4. dF/dh is smooth along h to <= 7.4e-6.
+- AD vs a 9-point FD stencil at 100x tighter perturbation tolerance (Kvaerno5):
+  <= 3.3e-4 (h), 6.2e-4 (omega_b), 3.5e-5 (omega_cdm); bar 1e-3. AD at fit_cl
+  tolerance is within 2.8e-4 of it; the harmonic stage alone: jit(grad) = grad to
+  3.7e-14. Lensed dF vs FD <= 8.7e-4; dF_pp/d omega_b <= 2.0e-4 (not at fiducial).
+- C_l vs CLASS against the old code at equal k-grid (five cosmologies; fit_cl and
+  planck_cl; TT/EE/TE, C_l^phiphi, lensed TT/EE/TE/BB): every band passes, its
+  error grown by <= 1e-4 or the spectrum moved by <= 1e-4 (l by l from l = 30).
+  planck_cl EE l = 2-4: 0.596% -> 0.151%. Hermite raises TT near l ~ 45 by
+  9.6-9.9e-5: the linear table's bias -(dx)^2/12 at spacing dx = 1/30, removed
+  (margins ~1e-6).
+  Documented: fit_cl TE and lensed TE l = 2-30 +2.5e-3 to +4.5e-3 (allowance 5e-3);
+  fit_cl EE at l = 2 0.74-0.88% further from CLASS, under a band maximum at
+  l = 10-15. The k-grid change alone moves fit_cl TT l = 100-1200 up to 1.6% toward
+  CLASS, EE/TE l = 500-1200 2.2e-3/6.5e-3 away (job 27208).
+- The lcdm_fiducial, omega_b_high and h_high cls.npz / cls_lensed.npz predate the
+  CLASS build (v3.3.4) of the new cl_pp.npz: up to 2.5e-3 of reference noise (job
+  26859). Both codes use the same files; the printed old-vs-new shift is primary.
+- Cost: eager forward 0.70x the old code at equal k-grid (0.72x vs the old 5000);
+  gradient over 20 parameters 31.8 s = 4.8x the 6.7 s jitted forward; peak 6.2 GiB.
+
+**Uncovered, not fixed.**
+- Production reverse mode is silently wrong: through batched Rodas5 the default
+  `ode_adjoint="recursive_checkpoint"` misses forward mode by 3.1e-4-2.0e-3 (h),
+  1.2e-3-7.2e-3 (omega_b), 1.9e-4-1.5e-3 (omega_cdm); the direct adjoint is right
+  to 1.2e-5 at 2.6x the time. Mechanism open; issue to be filed.
+- Reverse mode through Rodas5 at fit_cl is NaN on main (masked dt = 0 steps); the
+  fix is its own PR, so those tests are marked as expected to fail, strictly. When
+  it merges, 9 direct-adjoint, 2 production-adjoint, 1 jit-of-grad and 18
+  C_l^phiphi cases pass, pytest reports an error, and their marks must go.
+- Rodas5's steps differ between compilations (primals 4.7e-6 apart, 2.5e-11 on
+  Kvaerno5): F wobbles by 1e-8 at fit_cl tolerance; FD along omega_b floors at 1e-3.
+  Follow-up drafted.
+- z_rec is a thermodynamics grid knot: dF_pp/dh misses FD by 0.55-2.9% (4.9e-5
+  with z_rec frozen). 18 cases marked to fail pass on a #61 overlay (#61 is merged in
+  main 6ff1303; the rebase removes the marks).
+- The gradient costs 4.8x a forward evaluation, against a 3x budget (waived): the
+  reverse pass through the perturbation solve alone takes 33.7 s. Follow-ups drafted.
+
+**Not done.** The rebase onto main 6ff1303 (#58, #60 and #61 merged): it re-measures
+every fit_cl number (the neutrino hierarchy takes the perturbation state from 61 to
+106 variables: forward time, the 4.8x gradient cost, the 6.2 GiB peak, G1-G5),
+regenerates the C_l-vs-CLASS baseline with the generator (to be committed), and removes
+the 18 z_rec expected-fail markers (#61 is in). fit_cl's neutrino hybrid (#57;
+massive_nu_015 TT 4.9% off CLASS at 5ac3df3; #58 changes it); regenerating the three old
+references; the memory and time of the lensed gradients (the overlay reverse jobs
+28549-28553 and 28769-28771 ran to completion on V100-32GB, no per-case figure was
+recorded). The generator of
+tests/data/cl_vs_class_baseline.* is not committed (path and sha1 in its
+`_provenance`); regenerating it after #58/#60/#61 needs it. The origin of a Kvaerno5
+reverse-vs-forward floor, 1.6-7.2e-6 (1.5-2.7e-6 at 100x tighter tolerance), while
+the perturbation solve alone is an exact transpose (6e-15, job 27848). Out of
+scope: #56, planck_cl's absolute accuracy, fit_cl at l < 30, slow C_l paths,
+tensor B-modes, CLAUDE.md's stale figures.
+
+**Tests.** New: tests/test_cl_bessel_lookup.py (the lookup against direct j_l),
+test_cl_table_guard.py (guards and the n_k_fine rule), test_cl_gradients.py (G1-G4,
+RF1/RF4), test_cl_lensing_gradients.py (G5), test_cl_vs_class.py (C_l vs CLASS,
+baseline in tests/data/), test_cl_reference.py (the cl_pp.npz references, five
+cosmologies); TestHaloFitTangent in test_nonlinear.py; jitted guards in test_cl_pp.py.
+--fast shares one Bessel-table
+build (-47 s on CPU) and one narrow lensing solve (-12 min). Gate (CPU): --fast 521
+passed, 1 failed, 1271 skipped in 1:24:14 (job 30276, on 6e9810d with the two
+n_k_fine tests; 519 passed in 1:22:36 before them, job 30250).
+Failing on the base too: `test_pk_rosenbrock_vs_kvaerno5` (max_steps) and, in full
+mode, `test_cls_chebyshev_path_matches_spline_path` (ratio 1.0170).
 
 ### Oct 23, 2026: Reverse mode through Rodas5 is finite at fit_cl; it uncovers a 1.3% error of the recursive-checkpoint adjoint in the perturbation solve
 
