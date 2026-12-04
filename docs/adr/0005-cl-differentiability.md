@@ -575,3 +575,14 @@ Interacts with (all landed in the rebased branch, Addendum):
 - #58 and #60 (merged in main), which moved `fit_cl`'s spectra and, with #61, required
   `tests/data/cl_vs_class_baseline.{json,npz}` to be regenerated (done, with the
   generator committed) before the C_l-versus-CLASS gate meant anything.
+
+## Addendum (Dec 5, 2026): the stack rebased onto main 72eaadd
+
+PR #62 (the ncdm fluid handover, #46) merged as 72eaadd; #63 and #64 were rebased onto it
+(0456a5a, 09c810e) and the new #64 tip merged into `fix/cl-differentiability-r2` (7a52aa9).
+No code of this ADR changed. Decision 8's baseline was regenerated on 72eaadd (jobs
+55837-55841): fit_cl's base spectra are unchanged to 1e-6 in every band, planck_cl's low-l
+bands improve by up to 3e-3 and its l > 1500 bands worsen by 5.5e-4 to 7.3e-4, all from
+#62. V1 passes 10/10 against it with the Nov 17 margins unchanged (tightest TT 30-100,
+7.5e-7 at planck_cl omega_b + 20% l = 47; job 55847). KNOWN_SHIFTS stays empty. The CHANGELOG entry of the same date has the
+band table.

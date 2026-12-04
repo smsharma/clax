@@ -34,7 +34,8 @@ npz and checks them against the JSON, so both must come from one run.
 History. The Oct 25, 2026 baseline (jobs 30137-30150, V100, JAX 0.9.2) came from this
 script's out-of-repo predecessor (/lustre/work/n2minh/clax-probes/cl/v1_baseline.py, sha1
 8c502efd) on 5ac3df3. The Nov 17, 2026 baseline is on 6ff1303 (#58, #60 and #61 merged),
-the base of the rebased #54 branch.
+the base of the rebased #54 branch. The Dec 5, 2026 baseline is on 72eaadd (#62 merged;
+jobs 55837-55841), after the stack was rebased onto it.
 """
 import ast
 import hashlib

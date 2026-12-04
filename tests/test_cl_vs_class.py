@@ -1,5 +1,5 @@
 """V1 (smsharma/clax#54): C_l (unlensed TT/EE/TE, C_l^phiphi, lensed TT/EE/TE/BB) at
-fit_cl and planck_cl against CLASS is no worse than the branch's base (main 6ff1303,
+fit_cl and planck_cl against CLASS is no worse than the branch's base (main 72eaadd,
 without the #54 code) in any l band. GPU (about 1.5 min per case, 15 min for all ten).
 Multi-cosmology: cl_value_cosmology.
 
@@ -10,8 +10,10 @@ not this branch. The baseline is made by scripts/cl_vs_class_baseline.py (`run` 
 cosmology on the base tree, GPU; `assemble` the two files): Oct 25, 2026 on 5ac3df3 (jobs
 30137-30150), Nov 17, 2026 on 6ff1303 after #58, #60 and #61 (jobs 38807-38811; fit_cl TT
 2-30 went from 15% to 0.5% off CLASS, massive_nu_015 TT 30-100 from 4.9% to 0.2%,
-planck_cl unchanged). Regenerate it, or retire the test, when main moves the spectra
-again.
+planck_cl unchanged), Dec 5, 2026 on 72eaadd after #62 (jobs 55837-55841; fit_cl unchanged
+to 1e-6, planck_cl TT 2-30 from 0.21% to 0.13% at fiducial and C_l^phiphi 30-100 from 0.14%
+to 0.03%, its l > 1500 TT and EE bands up by 5.5e-4 to 7.3e-4). Regenerate it, or retire the
+test, when main moves the spectra again.
 
 The criterion (the slack 1e-4 is the plan's; docs/adr/0005-cl-differentiability.md,
 Decision 8). At a multipole (or, for the band-maximum form below, over a band) the
@@ -42,8 +44,9 @@ raises TT near l ~ 45-60 by 9.7e-5 of itself at every cosmology: the removal of 
 30-100 margin on branch (1) is therefore about 1e-6 by construction (the slack equals the
 removed bias): on 6ff1303 the tightest band of every case is TT 30-100, with 2.3e-6
 (omega_b_high l = 58, h_low l = 54) to 3.0e-6 (h_high l = 55) left at fit_cl and 7.5e-7
-(omega_b_high l = 47) to 2.2e-6 (h_high l = 50) at planck_cl (jobs 38814, 38815). Every
-band of all ten cases passes on branch (1); branch (2) is exercised by none and stays for
+(omega_b_high l = 47) to 2.2e-6 (h_high l = 50) at planck_cl (jobs 38814, 38815), and on
+72eaadd the same bands and margins to the digit shown (job 55847). Every band of all ten
+cases passes on branch (1); branch (2) is exercised by none and stays for
 the case the Oct 25 base showed, where a base error of 4.94% (massive_nu_015 fit_cl TT
 30-100 before #58) made the removed bias read as 1.0086e-4 on branch (1). A move of
 upstream main re-measures these margins; so does a JAX/XLA upgrade (measured with JAX
@@ -94,7 +97,7 @@ TOL = 1e-4
 PERL_FROM = 30  # bands starting at l >= PERL_FROM are checked l by l
 # (preset, spectrum, band) -> (allowance over the base error, reason); recorded in ADR
 # 0005 (Consequences). No entry may be added without a reason recorded there. Empty since
-# the Nov 17, 2026 baseline on 6ff1303: the two entries of the Oct 25, 2026 baseline
+# the Nov 17, 2026 baseline on 6ff1303, and still on the Dec 5, 2026 baseline on 72eaadd: the two entries of the Oct 25, 2026 baseline
 # (fit_cl TE and lensed TE 2-30, 5e-3: the Hermite lookup moves fit_cl TE at l = 2 by
 # -4.0e-3 of sqrt(TT EE), job 27208, which set that band's maximum on 5ac3df3) are not
 # exercised there: the fix's band error is 1.9e-5 below the base's at all five cosmologies

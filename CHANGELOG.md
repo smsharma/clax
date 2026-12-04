@@ -8,6 +8,33 @@ C_l^TT/EE/TE/BB, and lensed C_l^TT/EE/TE/BB. AD gradients verified to 0.03%.
 power spectra (`clax.ept`, CLASS-PT port) and EPT-corrected C_l^phiphi via
 `compute_cl_pp(... nonlinear="ept")`.**
 
+### Dec 5, 2026: The #63 -> #64 -> #65 stack rebased onto main 72eaadd (#62); the C_l-vs-CLASS baseline regenerated
+
+PR #62 (the ncdm fluid handover, #46) merged into main as 72eaadd on Dec 4, 2026 and the
+stack stopped applying. #63 was rebased (eb433c7 -> 0456a5a), #64 on it (ef58df5 ->
+09c810e), and the new #64 tip was merged into this branch (7a52aa9; the branch's history
+is merge-based). CHANGELOG was the only conflict in each; every tree differs from its old
+tip only by #62's files, so no code changed in the resolution.
+
+**Baseline (ADR 0005, Decision 8).** #62 moves planck_cl, whose fluid approximation
+"class" hands over with the default 0.06 eV neutrino, so the base spectra the acceptance
+test compares against were regenerated on 72eaadd (`scripts/cl_vs_class_baseline.py run`
+from a tree of this branch on a 72eaadd tree; jobs 55837-55841, V100, JAX 0.9.2, 8 min per
+cosmology). Against the 6ff1303 baseline: fit_cl's 200 band maxima are unchanged to 1e-6
+(fit_cl runs with the approximation off, so the handover never fires there); planck_cl's
+low-l bands improve, TT 2-30 from 0.21% to 0.13% at fiducial and from 0.32% to 0.09% at
+massive_nu_015, C_l^phiphi 30-100 from 0.14% to 0.03% at every cosmology (0.33% to 0.03% at
+massive_nu_015), and the l > 1500 bands worsen by 5.5e-4 to 7.3e-4 (TT 1500-2500 0.58% ->
+0.64%, EE 0.77% -> 0.84% at fiducial), with TT 500-1500 up by 1.1e-4 to 2.0e-4. These are
+#62's changes to the base, not this branch's.
+
+**V1 on the new base.** 10/10 pass against the 72eaadd baseline, every band on the error branch, KNOWN_SHIFTS empty; the tightest margins are the Nov 17 ones to the digit shown, TT 30-100 at 7.5e-7 (planck_cl, omega_b + 20%, l = 47) to 3.0e-6 (fit_cl, h + 10%, l = 55) (job 55847, 14 min, V100).
+
+**Not re-measured.** The gradient gates (G1-G5, RF1, RF4) and the cost numbers of the
+Nov 17 entry are at fit_cl, where #62's handover does not fire and the baseline shows the
+spectra unchanged, so they stand. Fast suites at the three new tips: jobs 55842 (#63),
+55843 (#64), 55844 (#65); their verdicts are recorded in the PR bodies.
+
 ### Nov 17, 2026: The #54 branch rebased onto main 6ff1303 with #63 and #64; every C_l gradient gate re-measured and a hard pass; the C_l-vs-CLASS baseline regenerated
 
 Branch `fix/cl-differentiability-r2` = `fix/cl-differentiability` (5e7d779, the Oct 25
