@@ -135,7 +135,7 @@ adjoint (`RecursiveCheckpointAdjoint()`, equinox's default checkpoint count) was
 primals of the two programs agree to 1e-8. Every reverse-mode C_l or P(k) gradient at
 fit_cl went through this; the NaN of the Oct 23 entry had hidden it.
 
-**Measured, one setting at a time** (omega_b + 20%; jobs 38553, 38691, 38731):
+**Measured, one setting at a time** (omega_b + 20%; jobs 38553, 38691, 38731, 38775):
 
 | setting | |reverse/forward - 1| | d/dh cached (s) |
 |---|---|---|
@@ -152,6 +152,8 @@ fit_cl went through this; the NaN of the Oct 23 entry had hidden it.
 | direct adjoint | 1.4e-5 | 102.8 |
 | Kvaerno5, default count | 4.1e-7 | 182.5 |
 | k-chunks of 2 or 10 modes, default count | 6.4e-6 (bitwise equal to each other) | 674.7 / 156.8 |
+| the term of mode 47 alone (k = 0.0024 Mpc^-1, finishes at step 131), default count | 1.170 (reverse -2.944, forward -1.357: counted twice) | |
+| the terms of modes 48 and 49 alone, default count | 6.9e-2 and 8.9e-3 (3.7 steps behind and 13.8 ahead at the seam) | |
 | FSAL reuse off (f0 re-evaluated every step), default count | 1.104e-2 | |
 | 24-member stiff-oscillator toy, Rodas5 / Rodas5Batched / Kvaerno5, counts 8..8192 and default | 0 (every count gives the same gradient) | |
 
@@ -166,7 +168,7 @@ backward pass recomputes steps 1..127 from step 0 in one segment and 129..181 fr
 128; for c = 32 the recomputed segments are about 30 steps long; for c >= 309 every state
 is stored and nothing is recomputed (the direct adjoint stores everything too).
 
-**Mechanism.** Three measured facts fix it.
+**Mechanism.** Four measured facts fix it.
 1. The forward pass is reproducible: the plain forward loop and the checkpoint-saving
    loop that the backward pass runs give the same step sequence in all 100 modes and the
    same delta_cdm(tau_end) to the bit, as does the same program run twice (job 38733).
@@ -182,20 +184,48 @@ is stored and nothing is recomputed (the direct adjoint stores everything too).
    ten modes finish between step 98 and step 149, inside the recomputed segments
    1..127 and 129..181; the forty slowest modes, which finish inside stored territory,
    are off by 3e-7 and 6e-9.
-Put together: the backward pass meets a stored state at the end of every recomputed
-segment. When the recomputed trajectory of a mode needs more steps than the stored one,
-a mode that had finished just before that stored state has not finished in the
-recomputation, and the cotangent of its saved end state, which waits in the save buffer
-for the step that wrote it, meets no such step: that mode's contribution to the gradient
-is lost. The error is therefore one mode's contribution, with a size and sign set by
-which modes straddle a boundary (-1.50, -1.36, +0.22, +1.07 for 127, 64, 150 and 200
-checkpoints), it needs a batch whose modes finish at different steps (k-chunks of 10
-modes finish close together and are immune), and a bit-reproducible recomputation
-(Kvaerno5, the toy) loses nothing. The recomputed trajectory's lag is the one link not
-observed directly; a per-step log of the backward pass (adjoint_bisect5.py, jobs 38756,
-38757) is queued and this entry will carry its result. Any recomputation-based
-checkpointing of this solve has the problem; storing every step is the fix, not a
-work-around.
+4. A log of every Rodas5 step of the backward pass (adjoint_bisect5.py, jobs 38771 at the
+   default count and 38772 at 32 checkpoints, omega_b_high: the start time and step size of
+   every mode at every step, forward and recomputed; analysed with replay_boundary.py and
+   replay_detail.py) shows where the recomputation departs. From every stored state the
+   first recomputed step already differs from the forward step in nearly every
+   still-integrating mode, but only in the eleventh digit of the step size (median
+   |d(dt)/dt| 1e-11, worst 3e-6), and inside the mid-trajectory segments that never
+   changes a decision: at the end of the segments 128..181 and 252..254 (default count)
+   and of the eight mid-trajectory segments at 32 checkpoints, every still-integrating
+   mode sits at the forward trajectory's conformal time to the printed digit. The segment
+   that starts from the initial state is the exception. At tau < 1 Mpc the step controller
+   turns the 1e-11 difference into a rejected step or a 6% different step size by the
+   third or fourth step, the accept/reject sequence decorrelates from there, and 26 of the
+   modes 17-46 finish 1 to 9 iterations earlier or later than in the forward pass. Where
+   that segment meets the next stored forward state (the seam at step 128 for the default
+   count) the still-integrating modes are displaced along their own trajectories: modes
+   47-56 sit between 3.7 forward steps behind and 13.8 ahead, at tau = 5000-13900 Mpc,
+   and mode 47 (k = 0.0024 Mpc^-1) has already reached tau_0 (its last step is recomputed
+   step 126) while the stored state at 128 has it four steps short (forward finishing step
+   131). With 32 checkpoints that segment is 33 steps long, its seam lies at tau < 420 Mpc,
+   the 25 displaced modes are still outside the horizon (k tau < 0.7), and no mode is
+   finished on one side of the seam and not on the other.
+Put together: equinox writes each save slot once and transposes it as read-once
+(`_maybe_set_transpose` in equinox/internal/_loop/common.py leaves the buffer cotangent
+unchanged after a read, "write-once to each location"), which is exact along one
+trajectory but not across a seam. Mode 47's final delta_m is written by the forward-side
+step 131 and again by the recomputed step 126, both reads return the full cotangent, and
+the mode's contribution is counted twice: forward mode gives mode 47's term as -1.3567,
+the production reverse as -2.9442, 2.17 times (job 38775); the 17% beyond the doubling is
+the displacement, the forward side's cotangent of a mode four steps from tau_0 applied to
+a mode already there. A mode finished on the forward side of a seam but not on the
+recomputed side is written by neither and its contribution is lost. The error is therefore
+a whole contribution, with a size and sign set by which mode straddles a seam (-1.50,
+-1.36, +0.22, +1.07 for 127, 64, 150 and 200 checkpoints; dF/dh sums 100 terms averaging
+-1.36), it needs a batch whose modes finish at different steps (k-chunks of 10 modes
+finish close together and are immune), a bit-reproducible recomputation (Kvaerno5, the
+toy) has no seam mismatch, and the displacement by itself changes a term by up to 7% where
+the seam falls at late times (mode 48, 3.7 steps behind: reverse/forward 0.931; mode 49,
+13.8 steps ahead: 1.009; the three excesses sum to -1.506 of the -1.503; job 38775) and by
+2.5e-3 in total where it falls before horizon entry (32 checkpoints, 25 displaced modes).
+Any recomputation-based checkpointing of this solve has seams; storing every step has
+none, which is why it is the fix and not a work-around.
 
 **Fix.** The perturbation solves ask for one checkpoint per step of the budget:
 `_get_adjoint(adjoint, *, checkpoints=None)` in clax/ode.py passes the count to
@@ -225,6 +255,91 @@ reason on both trees).
 **Open.** A toy that reproduces the defect (the 24-member oscillator does not); whether
 to report the finding upstream (equinox/diffrax); the planck_cl gradient's memory with
 the store (not measured; the chunking accounts for it).
+
+### Oct 25, 2026: The massive-neutrino fluid approximation hands over from the hierarchy as CLASS does (#46)
+
+**Bug (smsharma/clax#46).** With `ncdm_fluid_approximation="class"`, the
+default and planck_cl's setting, P_m(z=0) left CLASS by up to 0.25% / 0.51% /
+1.2% at 0.06 / 0.15 / 0.30 eV across k = 1.5e-3 to 2e-2 Mpc^-1, and planck_cl's
+TT at l <= 30 by 0.21 / 0.32 / 0.59%. CLASS's own fluid approximation moves P_m
+by <= 1.3e-3 there, and clax with the approximation off matches CLASS with it
+off to 3.6e-5, so the defect was clax's handover, not the approximation. The
+fluid equations themselves match CLASS term by term (perturbations.c:9501-9570).
+
+**Root cause, two clax-only devices around CLASS's hard switch at k tau = 31**
+(probe `/lustre/work/n2minh/clax-probes/nu46`, single-mode ablations against
+stock CLASS 3.3.4 run with the approximation on and off):
+- The blend sigmoid had width 5 in ln(k tau): fluid weight 5% at k tau = 17,
+  95% at 56. Inside it the hierarchy's right-hand side is multiplied by
+  (1 - w), so the hierarchy evolved slower than the physics for about a Hubble
+  time, and the observables kept (1 - w) of it. At k = 3.7e-3 Mpc^-1, 0.15 eV,
+  delta_ncdm today was 40% below the full hierarchy (CLASS's fluid: 0.13%).
+- Before the switch the fluid variables relaxed toward the hierarchy's moments
+  at 20 max(aH, 1/tau), about 5% behind a delta_ncdm growing as tau^2, and inside
+  the blend they were pulled toward the stalled hierarchy. A 100x faster
+  relaxation made P_m worse (1.9e-2 at k = 2e-2): it tied the fluid harder to
+  the stalled hierarchy.
+
+**Fix (`clax/perturbations.py`).** (1) Before and through the switch the fluid
+variables follow the exact tau-derivative of the hierarchy's moments, the
+projection of dPsi/dtau plus the explicit dependence of epsilon(q, a) on a, by
+one forward-mode pass over the momenta; they start equal to the moments, so they
+equal them at the switch, where CLASS starts its fluid (perturbations.c:4920-4987).
+(2) `_NCDMFA_WIDTH` 5 -> 50: the window is k tau = 29.2 to 32.9. Either change
+alone is not enough. Max over k = 1.5e-3 to 5e-2 of |clax-fluid - CLASS-fluid|
+in P_m, each code relative to its own approximation-off run:
+
+| variant | 0.06 eV | 0.15 eV | 0.30 eV |
+|---|---|---|---|
+| as shipped (relaxation, width 5) | 2.5e-3 | 5.0e-3 | 1.2e-2 |
+| exact tracking, width 5 | 3.9e-4 | 1.1e-3 | 2.3e-3 |
+| exact tracking, width 20 | | 1.5e-4 | |
+| exact tracking, width 50 (this fix) | 1.9e-5 | 3.0e-5 | 4.7e-5 |
+| relaxation, width 200 | | 5.5e-4 | |
+
+The switch time tau = 31/k depends on no cosmological parameter; the sigmoid
+only spreads the change of right-hand side over several solver steps, since the
+batched solvers share one step sequence across modes and their error norm holds
+no ncdm variable. The "mb" and "hu" modes share the handover and get the fix.
+
+**Results against CLASS (final tree).**
+- P_m(z=0), `compute_pk` at `PK_TABLE_SOLVE_PREC`, max over k = 1.5e-3 to 1e-2:
+  3.1e-5 / 3.8e-5 / 6.9e-5 at 0.06 / 0.15 / 0.30 eV (was 2.5e-3 / 4.8e-3 /
+  9.9e-3); at k = 2e-2, 1.3e-4 at most (was 1.2e-2), the checked-in reference's
+  floor; at 5e-2, 9.2e-5 (was 2.7e-3). CPU and V100 agree to 1e-8. The
+  batched table path, `compute_pk_table` at planck_cl (Rodas5Batched, V100),
+  gives the same 3.1e-5 / 3.8e-5 / 6.9e-5 (was 2.5e-3 / 4.8e-3 / 9.9e-3), and
+  <= 1.0e-4 at k = 2e-2 to 0.1; cached wall time unchanged (~100 s).
+- Smoothness: ln P_m at k = 2.5e-3 over 21 masses in 0.145-0.155 eV departs
+  from a quartic fit by 9.3e-8, as before the fix (8.4e-8) and as the full
+  hierarchy (8.0e-8): the narrower switch adds no step-placement noise.
+- C_l, max |C_l/C_CLASS - 1| over TT 2-30 at 0.06 / 0.15 / 0.30 eV (V100):
+  planck_cl 0.134 / 0.091 / 0.135% (was 0.209 / 0.315 / 0.590%), within
+  0.003% of planck_cl with the approximation off; TT 2-1000 at 0.30 eV
+  0.344% (was 0.590%); EE moves by <= 0.001% and TE/sqrt(TT EE) improves by
+  up to 0.02%. fit_cl's hierarchy in the "class" mode 0.515 / 0.483 / 0.529%
+  (was 0.599 / 0.708 / 0.984%) against 0.513 / 0.481 / 0.525% for the shipped
+  fit_cl (approximation off). Cached cost unchanged: planck_cl ~96 s per
+  cosmology, fit_cl's hierarchy 18 s.
+- Gradients, d ln P_m / d m_ncdm at 0.15 eV (direct adjoint): -0.07710 at
+  k = 2.5e-3 and -0.07275 at 3.7e-3, against the full hierarchy's -0.07735 and
+  -0.07268 (the old handover: -0.1033 and -0.1082, 34% and 49% off). The fluid
+  mode's offset from the full hierarchy, per eV, against CLASS's own
+  (d/dm ln(P_fa/P_none), quadratic through 0.06 / 0.15 / 0.30 eV): +2.4e-4 vs
+  +1.5e-5 at k = 2.5e-3, -7.2e-5 vs +1.6e-4 at 3.7e-3, +5.9e-3 vs +6.4e-3 at
+  1e-2 (old handover: -2.6e-2, -3.6e-2, +3.8e-3). Reverse and forward mode
+  agree with central differences to 1.1e-3, 6.5e-4 and 2.7e-4, inside the
+  differences' own spread over three steps and at the full hierarchy's level
+  (1.6e-4, 6.3e-4, 1.5e-4).
+
+**Tests.** New `tests/test_ncdm_fluid_handover.py` on `nulcdm_cosmology`
+(0.06, 0.15, 0.30 eV): before k tau = 31 the fluid delta, theta, shear equal the
+hierarchy's moments (bar 6.6e-6, measured 3.3e-6; 4-12% before); P_m in the
+"class" mode matches CLASS's across the switch band (bars 1.4e-4 for
+k <= 1e-2 and 2.7e-4 at 2e-2, measured 6.9e-5 and 1.35e-4). RED on main (6/6
+full, 2/2 fast; jobs 30116, 30117), GREEN with the fix (jobs 30118, 30119).
+
+**Still open.** fit_cl keeps "none", which is as accurate and costs the same.
 
 ### Oct 25, 2026: C_l, C_l^phiphi and lensed C_l are differentiable at fit_cl (#54)
 
